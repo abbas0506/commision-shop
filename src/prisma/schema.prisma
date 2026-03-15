@@ -1,231 +1,48 @@
 generator client {
-  provider = "prisma-client"
+  provider = "prisma-client-js"
   output   = "../generated/client"
 }
 
 datasource db {
-  provider = "postgres"
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
 }
+
+// ─────────────────────────────────────────────
+// ENUMS
+// ─────────────────────────────────────────────
 
 enum UserRole {
-  ADMIN
-  EMPLOYEE
+  OWNER    // Full access — manages shop, users, financials
+  EMPLOYEE // Operational access — sales, lots, payments
 }
 
-model User {
-  id        Int       @id @default(autoincrement())
-  username  String    @unique
-  password  String
-  lastLogin DateTime?
-  fcmToken  String?
-  role      UserRole  @default(EMPLOYEE)
-  createdAt DateTime  @default(now())
-  updatedAt DateTime  @updatedAt
-
-  coldStores ColdStore[]
+enum ItemType {
+  FRUIT
+  VEGETABLE
+  GRAIN
+  OTHER
 }
 
-model Settings {
-  id    Int    @id @default(autoincrement())
-  key   String
-  value String
-}
-
-model ColdStore {
-  id       Int     @id @default(autoincrement())
-  name     String
-  hashCode String
-  address  String?
-  phone    String?
-  userId   Int
-
-  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
-  rooms     Room[]
-  ratePlans RatePlan[]
-  farmers   Farmer[]
-  items     Item[]
-  expenses  Expense[]
-
-  @@map("cold_stores")
-}
-
-model Room {
-  id           Int     @id @default(autoincrement())
-  name         String
-  tempMin      Float?
-  tempMax      Float?
-  numOfFloors  Int     @default(0)
-  numOfRacks   Int     @default(0)
-  roomCapacity Int     @default(0)
-  isActive     Boolean @default(true)
-  storeId      Int
-
-  store ColdStore @relation(fields: [storeId], references: [id], onDelete: Cascade)
-  racks Rack[]
-}
-
-model Rack {
-  id           Int    @id @default(autoincrement())
-  name         String //will be derive from floor and row + Left/Right
-  capacity     Int?
-  currentStock Int    @default(0)
-  roomId       Int
-
-  room           Room            @relation(fields: [roomId], references: [id], onDelete: Cascade)
-  stockMovements StockMovement[]
-}
-
-model Farmer {
-  id        Int        @id @default(autoincrement())
-  name      String
-  phone     String
-  cnic      String?
-  address   String?
-  marka     String? // For identifying farmer's product
-  storeId   Int
-  createdAt DateTime   @default(now())
-  updatedAt DateTime   @updatedAt
-  contracts Contract[]
-  ledgers   Ledger[]
-  payments  Payment[]
-  store     ColdStore  @relation(fields: [storeId], references: [id], onDelete: Cascade)
-
-  @@unique([storeId, cnic])
-}
-
-model Item {
-  id            Int            @id @default(autoincrement())
-  name          String
-  description   String?
-  storeId       Int
-  contractLines ContractLine[]
-  store         ColdStore      @relation(fields: [storeId], references: [id], onDelete: Cascade)
-}
-
-model RatePlan {
-  id            Int            @id @default(autoincrement())
-  packagingType PackagingType?
-  rateType      RateType?
-  rateAmount    Float
-  storeId       Int
-  store         ColdStore      @relation(fields: [storeId], references: [id], onDelete: Cascade)
-  createdAt     DateTime       @default(now())
-  updatedAt     DateTime       @updatedAt
-
-  @@map("rate_plans")
-}
-
-model Contract {
-  id               Int            @id @default(autoincrement())
-  farmerId         Int
-  contractCode     String         @unique
-  startDate        DateTime
-  expectedEndDate  DateTime?
-  actualEndDate    DateTime?
-  saleTaxRate      Float          @default(0) // e.g., 16%
-  totalAmount      Float          @default(0) // Before tax
-  salesTaxAmount   Float          @default(0) // Calculated: totalAmount * salesTaxRate/100
-  netAmount        Float          @default(0) // totalAmount + salesTaxAmount – discount
-  status           ContractStatus @default(ACTIVE)
-  notes            String?
-  fbrInvoiceNumber String?        @unique
-  praInvoiceNumber String?        @unique
-  ledgerId         Int?
-  createdAt        DateTime       @default(now())
-  updatedAt        DateTime       @updatedAt
-
-  farmer Farmer         @relation(fields: [farmerId], references: [id], onDelete: Cascade)
-  items  ContractLine[]
-
-  @@index([farmerId])
-  @@map("storage_contracts")
-}
-
-model ContractLine {
-  id            Int            @id @default(autoincrement())
-  contractId    Int
-  itemId        Int?
-  packagingType PackagingType?
-  quantity      Int?
-  unitRate      Float          @default(0)
-  lateCharges   Float          @default(0) // Charges for late pickup or storage beyond expected end date
-  remarks       String?
-
-  item      Item?           @relation(fields: [itemId], references: [id], onDelete: SetNull)
-  contract  Contract        @relation(fields: [contractId], references: [id], onDelete: Cascade)
-  movements StockMovement[]
-  createdAt DateTime        @default(now())
-  updatedAt DateTime        @updatedAt
-
-  @@map("contract_lines")
-}
-
-model StockMovement {
-  id             Int          @id @default(autoincrement())
-  contractLineId Int?
-  movementType   MovementType
-  rackId         Int?
-  quantity       Int          @default(0)
-  movementDate   DateTime     @default(now())
-  referenceNote  String?
-
-  contractLine ContractLine? @relation(fields: [contractLineId], references: [id], onDelete: SetNull)
-  rack         Rack?         @relation(fields: [rackId], references: [id], onDelete: SetNull)
-
-  @@index([contractLineId])
-  @@map("stock_movements")
-}
-
-model Payment {
-  id             Int           @id @default(autoincrement())
-  paymentDate    DateTime      @default(now())
-  amount         Float
-  paymentMethod  PaymentMethod
-  transactionRef String?
-  remarks        String?
-  ledgerId       Int?
-  farmerId       Int
-  farmer         Farmer        @relation(fields: [farmerId], references: [id], onDelete: Cascade)
-  createdAt      DateTime      @default(now())
-  updatedAt      DateTime      @updatedAt
-}
-
-model Ledger {
-  id              Int      @id @default(autoincrement())
-  farmerId        Int
-  transactionDate DateTime @default(now())
-  description     String
-  debit           Float // Amount added to the invoice (e.g., new charges)
-  credit          Float // Amount paid towards the invoice
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
-  farmer          Farmer   @relation(fields: [farmerId], references: [id])
-}
-
-enum RateType {
-  PER_DAY
-  PER_MONTH
-  FIXED
-}
-
-enum ContractStatus {
-  ACTIVE
-  COMPLETED
-  CANCELLED
+enum Quality {
+  A // Premium
+  B // Standard
+  C // Below standard
 }
 
 enum PackagingType {
-  BORI
-  TORA
+  BORI   // Sack/gunny bag
+  TORA   // Basket
   CRATE
+  LOOSE  // No packaging (bulk weight)
 }
 
-enum MovementType {
-  IN
-  OUT
+enum BuyMode {
+  CASH
+  CREDIT
 }
 
-enum InvoiceStatus {
+enum SaleStatus {
   UNPAID
   PARTIAL
   PAID
@@ -233,21 +50,333 @@ enum InvoiceStatus {
 
 enum PaymentMethod {
   CASH
-  BANK
-  EASYPaisa
+  BANK_TRANSFER
+  EASYPAISA
   JAZZCASH
   CHEQUE
 }
 
-model Expense {
+enum LedgerEntryType {
+  SALE_CREDIT       // Money owed to consignor after a sale
+  PAYMENT_DEBIT     // Money paid out to consignor
+  ADJUSTMENT        // Manual correction
+  SALE_INVOICE      // Amount owed by client after a sale
+  RECEIPT_CREDIT    // Amount received from client
+}
+
+// ─────────────────────────────────────────────
+// AUTH & SHOP
+// ─────────────────────────────────────────────
+
+model User {
+  id           Int       @id @default(autoincrement())
+  username     String    @unique
+  password     String    // Always store hashed — never plaintext
+  role         UserRole  @default(EMPLOYEE)
+  
+  lastLoginAt  DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  shops Shop[]
+
+  @@map("users")
+}
+
+/// A single commission shop (multi-tenant root)
+model Shop {
+  id        Int      @id @default(autoincrement())
+  name      String
+  address   String?
+  phone     String?
+  ownerId   Int
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  owner         User            @relation(fields: [ownerId], references: [id], onDelete: Restrict)
+  consignors    Consignor[]
+  clients       Client[]
+  lots          Lot[]
+  sales         Sale[]
+  expenses      Expense[]
+  itemCatalogue ItemCatalogue[]
+  settings      ShopSetting[]
+
+  @@map("shops")
+}
+
+/// Per-shop key-value configuration (e.g. default commission %, tax label)
+model ShopSetting {
+  id     Int    @id @default(autoincrement())
+  shopId Int
+  key    String
+  value  String
+
+  shop Shop @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  @@unique([shopId, key]) // One value per key per shop
+  @@map("shop_settings")
+}
+
+// ─────────────────────────────────────────────
+// ITEM CATALOGUE
+// ─────────────────────────────────────────────
+
+/// Global item master — shared across all shops (e.g. "Mango", "Wheat")
+model Item {
+  id          Int      @id @default(autoincrement())
+  name        String   @unique
+  type        ItemType
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  catalogueEntries ItemCatalogue[]
+
+  @@map("items")
+}
+
+/// Shop-specific item config — links a global Item into a shop with local defaults
+model ItemCatalogue {
+  id                  Int      @id @default(autoincrement())
+  shopId              Int
+  itemId              Int
+  defaultCommissionPct Decimal @db.Decimal(5, 2) // e.g. 5.00 means 5%
+  isActive            Boolean  @default(true)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  shop Shop @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  item Item @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  lots Lot[]
+
+  @@unique([shopId, itemId]) // One catalogue entry per item per shop
+  @@map("item_catalogue")
+}
+
+// ─────────────────────────────────────────────
+// PEOPLE
+// ─────────────────────────────────────────────
+
+/// A supplier who sends goods on consignment
+model Consignor {
+  id        Int      @id @default(autoincrement())
+  shopId    Int
+  name      String
+  phone     String
+  cnic      String?  // National ID — optional
+  area      String?
+  address   String?
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  shop    Shop              @relation(fields: [shopId], references: [id], onDelete: Restrict)
+  lots    Lot[]
+  ledger  ConsignorLedger[]
+  payments ConsignorPayment[]
+
+  @@map("consignors")
+}
+
+/// A buyer who purchases from the shop
+model Client {
+  id        Int      @id @default(autoincrement())
+  shopId    Int
+  name      String
+  phone     String
+  cnic      String?
+  area      String?
+  address   String?
+  
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  shop     Shop          @relation(fields: [shopId], references: [id], onDelete: Restrict)
+  sales    Sale[]
+  ledger   ClientLedger[]
+  payments ClientPayment[]
+
+  @@map("clients")
+}
+
+// ─────────────────────────────────────────────
+// INVENTORY — LOT (replaces Consignment)
+// ─────────────────────────────────────────────
+
+/// A batch of goods arriving from a consignor.
+/// Called "Lot" because "Consignment" is overloaded in Prisma/shipping contexts.
+model Lot {
+  id             Int           @id @default(autoincrement())
+  shopId         Int           // Denormalized for fast shop-scoped queries
+  consignorId    Int
+  catalogueId    Int           // Which shop-item this lot belongs to
+  arrivedAt      DateTime      @default(now())
+  quality        Quality
+  packaging      PackagingType
+  totalQty       Decimal       @db.Decimal(10, 3) // Received quantity
+  remainingQty   Decimal       @db.Decimal(10, 3) // Decremented on each sale line
+  purchaseRate   Decimal       @db.Decimal(10, 2) // Rate agreed with consignor
+  commissionPct  Decimal       @db.Decimal(5, 2)  // Overrides catalogue default if set
+  notes          String?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  shop      Shop          @relation(fields: [shopId], references: [id], onDelete: Restrict)
+  consignor Consignor     @relation(fields: [consignorId], references: [id], onDelete: Restrict)
+  catalogue ItemCatalogue @relation(fields: [catalogueId], references: [id], onDelete: Restrict)
+  saleLines SaleLine[]
+
+  @@map("lots")
+}
+
+// ─────────────────────────────────────────────
+// SALES
+// ─────────────────────────────────────────────
+
+/// A sale transaction — one client, one or more lines from different lots
+model Sale {
+  id        Int        @id @default(autoincrement())
+  shopId    Int
+  clientId  Int
+  saleDate  DateTime   @default(now())
+  buyMode   BuyMode
+  status    SaleStatus @default(UNPAID)
+  notes     String?
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+
+  shop   Shop       @relation(fields: [shopId], references: [id], onDelete: Restrict)
+  client Client     @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  lines  SaleLine[]
+  ledger ClientLedger[]
+
+  @@map("sales")
+}
+
+/// A single line within a sale — ties a quantity from a specific lot
+model SaleLine {
+  id            Int      @id @default(autoincrement())
+  saleId        Int
+  lotId         Int
+  quantity      Decimal  @db.Decimal(10, 3)
+  unitRate      Decimal  @db.Decimal(10, 2) // Actual sale rate (may differ from lot purchaseRate)
+  commissionPct Decimal  @db.Decimal(5, 2)  // Snapshot of commission at time of sale
+  commissionAmt Decimal  @db.Decimal(10, 2) // Computed: quantity × unitRate × commissionPct / 100
+  netPayable    Decimal  @db.Decimal(10, 2) // Computed: (quantity × unitRate) − commissionAmt
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  sale              Sale              @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  lot               Lot               @relation(fields: [lotId], references: [id], onDelete: Restrict)
+  consignorLedger   ConsignorLedger[]
+
+  @@map("sale_lines")
+}
+
+// ─────────────────────────────────────────────
+// FINANCIALS — CONSIGNOR SIDE
+// ─────────────────────────────────────────────
+
+/// Every financial event for a consignor gets a ledger row.
+/// No running balance stored — compute it: SUM(credit) - SUM(debit)
+model ConsignorLedger {
+  id          Int              @id @default(autoincrement())
+  consignorId Int
+  saleLineId  Int?             // Set when entry is triggered by a sale line
+  entryType   LedgerEntryType
+  credit      Decimal          @db.Decimal(10, 2) @default(0) // Money owed TO consignor
+  debit       Decimal          @db.Decimal(10, 2) @default(0) // Money paid OUT to consignor
+  description String
+  entryDate   DateTime         @default(now())
+  createdAt   DateTime         @default(now())
+
+  consignor Consignor         @relation(fields: [consignorId], references: [id], onDelete: Restrict)
+  saleLine  SaleLine?         @relation(fields: [saleLineId], references: [id], onDelete: SetNull)
+  payments  ConsignorPayment[]
+
+  @@map("consignor_ledger")
+}
+
+/// A cash/bank payment made to a consignor
+model ConsignorPayment {
   id            Int           @id @default(autoincrement())
-  storeId       Int
-  amount        Float
-  paymentMethod PaymentMethod
-  description   String
-  expenseDate   DateTime      @default(now())
+  consignorId   Int
+  ledgerId      Int           // Required — every payment must create/reference a ledger debit entry
+  amount        Decimal       @db.Decimal(10, 2)
+  method        PaymentMethod
+  transactionRef String?
+  remarks       String?
+  paidAt        DateTime      @default(now())
   createdAt     DateTime      @default(now())
   updatedAt     DateTime      @updatedAt
 
-  store ColdStore @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  consignor Consignor       @relation(fields: [consignorId], references: [id], onDelete: Restrict)
+  ledger    ConsignorLedger @relation(fields: [ledgerId], references: [id], onDelete: Restrict)
+
+  @@map("consignor_payments")
+}
+
+// ─────────────────────────────────────────────
+// FINANCIALS — CLIENT SIDE
+// ─────────────────────────────────────────────
+
+/// Every financial event for a client gets a ledger row.
+model ClientLedger {
+  id          Int              @id @default(autoincrement())
+  clientId    Int
+  saleId      Int?             // Set when entry is triggered by a sale
+  entryType   LedgerEntryType
+  debit       Decimal          @db.Decimal(10, 2) @default(0) // Amount client OWES
+  credit      Decimal          @db.Decimal(10, 2) @default(0) // Amount client HAS PAID
+  description String
+  entryDate   DateTime         @default(now())
+  createdAt   DateTime         @default(now())
+
+  client   Client         @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  sale     Sale?          @relation(fields: [saleId], references: [id], onDelete: SetNull)
+  payments ClientPayment[]
+
+  @@map("client_ledger")
+}
+
+/// A cash/bank receipt collected from a client
+model ClientPayment {
+  id             Int           @id @default(autoincrement())
+  clientId       Int
+  ledgerId       Int           // Required — every receipt must reference a ledger credit entry
+  amount         Decimal       @db.Decimal(10, 2)
+  method         PaymentMethod
+  transactionRef String?
+  remarks        String?
+  receivedAt     DateTime      @default(now())
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  client  Client       @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  ledger  ClientLedger @relation(fields: [ledgerId], references: [id], onDelete: Restrict)
+
+  @@map("client_payments")
+}
+
+// ─────────────────────────────────────────────
+// EXPENSES
+// ─────────────────────────────────────────────
+
+/// Shop operating expenses (labour, transport, utilities, etc.)
+model Expense {
+  id          Int           @id @default(autoincrement())
+  shopId      Int
+  amount      Decimal       @db.Decimal(10, 2)
+  category    String        // e.g. "Labour", "Transport", "Utilities"
+  description String
+  method      PaymentMethod
+  expenseDate DateTime      @default(now())
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  shop Shop @relation(fields: [shopId], references: [id], onDelete: Restrict)
+
+  @@map("expenses")
 }
